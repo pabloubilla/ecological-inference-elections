@@ -1,4 +1,5 @@
 import pickle
+import json
 import numpy as np
 import pandas as pd
 import sys
@@ -12,10 +13,10 @@ def read_results():
 
     with_replace = False
 
-    J_list = [100] # personas
-    M_list = [50] # mesas
+    I_list = [100] # personas
+    B_list = [50] # mesas
     G_list = [2,3,4] # grupos
-    I_list = [2,3,4,5,10] # candidatos 
+    C_list = [2,3,4,5,10] # candidatos 
     # G_list = [2]
     # I_list = [2]
     lambda_list = [0.5]
@@ -23,59 +24,51 @@ def read_results():
     # seed_list = [1]
     
     instances = []
-    n_instances = len(J_list)*len(M_list)*len(G_list)*len(I_list)*len(seed_list)
-    # EM_method_names = ["full", "simulate_100", "simulate_1000", "cdf", "pdf", "mult"]
-    if with_replace:
-        EM_method_names = ["full", "simulate_100_with_replace", "simulate_1000_with_replace", "cdf", "pdf", "mult"]
-    else:
-        EM_method_names = ["full", "simulate_100", "simulate_1000", "cdf", "pdf", "mult"]
+    n_instances = len(I_list)*len(B_list)*len(G_list)*len(C_list)*len(seed_list)
+
+    EM_method_names = ['exact', 'mcmc_100', 'mcmc_1000', 'mvn_cdf', 'mvn_pdf', 'mult']
 
     df_list = []
-    for J in J_list:
-        for M in M_list:
+    for I in I_list:
+        for B in B_list:
             for G in G_list:
-                for I in I_list:
+                for C in C_list:
                     for lambda_ in lambda_list:
                             for method in EM_method_names:
                                 for seed in seed_list:
-                                    # if 'simulate' in method:
-                                        # J = 100
-                                        # M = 50
-                                        # G = 2
-                                        # I = 2
-                                        # lambda_ = 0.5
-                                        # method = 'cdf'
-                                        # seed = 1
                                     try:
-                                        pickle_path = f'results/J{J}_M{M}_G{G}_I{I}_lambda{int(100*lambda_)}/{method}_cv1000/{seed}.pickle'
-                                        # pickle_path = f'/Users/charlesthraves/Dropbox (MIT)/Research/SERVEL/Mesas Outlier 2/Codigos/Pablo/elections-model/results/J{J}_M{M}_G{G}_I{I}_lambda{int(100*lambda_)}/{method}_cv1000/{seed}.pickle'
-                                        # check if path exists
-                                        # try:
-                                        with open(pickle_path, 'rb') as f:
-                                            data = pickle.load(f)
+                                        instance_path = f'results/I{I}_B{B}_G{G}_C{C}_lambda{int(100*lambda_)}/{method}/{seed}.json'
+
+                                        # read json
+                                        with open(instance_path, 'r') as f:
+                                            data = json.load(f)
                                         
-                                        p = data['p']
-                                
-                                        p_est = data['p_est']
+                                        # compute prediction error
+                                        p = np.array(data['real_prob'])
+                                        p_est = np.array(data['prob'])
                                         mean_error = np.mean(np.abs(p-p_est))
                                         max_error = np.max(np.abs(p-p_est))
+
                                         time = data['time']
                                     
                                         if 'simulate' in method:
-                                            simulate_time = data['simulation_time']
+                                            # simulate_time = data['simulation_time'] #
+                                            simulate_time = 0
+
                                         else:
                                             simulate_time = np.nan
                                         iter = data['iterations']
-                                        end = data['end']
-                                        df_list.append([J,M,G,I,lambda_,method,seed,time,simulate_time,iter,end,mean_error,max_error])
+                                        end = data['status']
+                                        df_list.append([I,B,G,C,lambda_,method,seed,time,simulate_time,iter,end,mean_error,max_error])
                                     except:
-                                        print(f'Error in {pickle_path}')
+                                        # print(f'Error in {pickle_path}')
+                                        print(f'Error in {instance_path}')
                                         continue
                                         
                                     #     print(f'Error in {pickle_path}')
                                     #     continue
     
-    df = pd.DataFrame(df_list, columns=['J','M','G','I','lambda','method','seed','time','simulate_time','iter','end','mean_error','max_error'])                                  
+    df = pd.DataFrame(df_list, columns=['I','B','G','C','lambda','method','seed','time','simulate_time','iter','status','mean_error','max_error'])                                  
     return df
 
 # function that prints the running time table
@@ -296,19 +289,25 @@ def plot_EM_error():
     ## TODO: bigotes, align tick labels
     ## 
 
-    with_replace = False
-    with_replace_str = '_with_replace' if with_replace else ''
-    method_order = ['full', f'simulate_100{with_replace_str}', f'simulate_1000{with_replace_str}', 'cdf', 'pdf', 'mult']
+    #### OLD method names ####
+    # with_replace = False
+    # with_replace_str = '_with_replace' if with_replace else ''
+    # method_order = ['full', f'simulate_100{with_replace_str}', f'simulate_1000{with_replace_str}', 'cdf', 'pdf', 'mult']
+    # method_names = ['EXACT', 'H&R 100', 'H&R2 1000', 'MVN CDF', 'MVN PDF', 'MULT']
+    ###########################
 
-    method_names = ['EXACT', 'H&R 100', 'H&R2 1000', 'MVN CDF', 'MVN PDF', 'MULT']
+    # New method names
+    method_order = ['exact', 'mcmc_100', 'mcmc_1000', 'mvn_cdf', 'mvn_pdf', 'mult']
+    method_names = ['EXACT', 'MCMC 100', 'MCMC 1000', 'MVN CDF', 'MVN PDF', 'MULT']
+
 
     df = read_results()
 
-    # Set unfinished cases' mean error to NaN
-    df.loc[df['end'] == 0, 'mean_error'] = np.nan
+    # Set unfinished cases' mean error to NaN (check status meaning)
+    df.loc[df['status'] != 0, 'mean_error'] = np.nan
 
-    # Compute the mean error grouped by J, M, G, I, and method
-    df_error = df.groupby(['J', 'M', 'G', 'I', 'method'])['mean_error'].mean().reset_index()
+    # Compute the mean error grouped by I, M, G, C, and method
+    df_error = df.groupby(['I', 'M', 'G', 'C', 'method'])['mean_error'].mean().reset_index()
 
 
     # Round values to 3 decimals
@@ -318,12 +317,9 @@ def plot_EM_error():
     # Replace NaN values with a placeholder for visualization purposes
     # df_error['mean_error'] = df_error['mean_error'].fillna(-1)
 
-    # Filter for a specific J value
-    J = 100
-    df_filtered = df_error[df_error['J'] == J]
-
-    # Rename columns for better readability
-    df_filtered = df_filtered.rename(columns={'I': 'C'})
+    # Filter for a specific I value
+    I = 100
+    df_filtered = df_error[df_error['I'] == I]
 
     # remove nans
     df_filtered = df_filtered.dropna(subset=['mean_error'])
@@ -494,53 +490,29 @@ def plot_EM_error():
 
 
 
-    # # Create a FacetGrid with seaborn
-    # g = sns.FacetGrid(df_filtered, col="C", row="G", margin_titles=True, sharey=True, sharex=True)
-
-    # # Map a barplot to each subplot
-    # g.map_dataframe(
-    #     sns.barplot,
-    #     x="method",
-    #     y="mean_error",
-    #     order=method_order,
-    #     # all bars the same color
-    #     palette='tab10',
-    # )
-
-    # # Adjust the axes and titles
-    # g.set_axis_labels("Method", "Mean Error")
-    # g.set_titles(col_template="G={col_name}", row_template="C={row_name}")
-    # g.set_xticklabels(rotation=45, ha="right")
-
-    # # Add a legend
-    # for ax in g.axes.flat:
-    #     for label in ax.get_xticklabels():
-    #         label.set_rotation(45)
-
-    # # Show the plot
-    # plt.tight_layout()
-    # plt.savefig('images/EM_error.png')
-    # plt.show()
-
-
 def plot_EM_error_boxplot():
 
-    with_replace = False
-    with_replace_str = '_with_replace' if with_replace else ''
-    method_order = ['full', f'simulate_100{with_replace_str}', f'simulate_1000{with_replace_str}', 'cdf', 'pdf', 'mult']
-    method_names = ['EXACT', 'H&R 100', 'H&R2 1000', 'MVN CDF', 'MVN PDF', 'MULT']
+
+    #### OLD method names ####
+    # with_replace = False
+    # with_replace_str = '_with_replace' if with_replace else ''
+    # method_order = ['full', f'simulate_100{with_replace_str}', f'simulate_1000{with_replace_str}', 'cdf', 'pdf', 'mult']
+    # method_names = ['EXACT', 'H&R 100', 'H&R2 1000', 'MVN CDF', 'MVN PDF', 'MULT']
+    ###########################
+
+    # New method names
+    method_order = ['exact', 'mcmc_100', 'mcmc_1000', 'mvn_cdf', 'mvn_pdf', 'mult']
+    method_names = ['EXACT', 'MCMC 100', 'MCMC 1000', 'MVN CDF', 'MVN PDF', 'MULT']
 
     df = read_results()
 
-    # Set unfinished cases' mean error to NaN
-    df.loc[df['end'] == 0, 'mean_error'] = np.nan
+    # Set unfinished cases' mean error to NaN (check status meaning)
+    df.loc[df['status'] != 0, 'mean_error'] = np.nan
 
     # Filter for a specific J value
-    J = 100
-    df_filtered = df[df['J'] == J]
+    I = 100
+    df_filtered = df[df['I'] == I]
 
-    # Rename columns for better readability
-    df_filtered = df_filtered.rename(columns={'I': 'C'})
 
     # Remove NaN values
     df_filtered = df_filtered.dropna(subset=['mean_error'])
@@ -557,13 +529,17 @@ def plot_EM_error_boxplot():
         aspect=1.2,
     )
 
+
+    # palette with these colors
+    colors = ['tab:blue', 'tab:orange', 'tab:green', 'tab:red', 'tab:purple', 'tab:brown']
+
     # Map a boxplot to each subplot
     g.map_dataframe(
         sns.boxplot,
         x="method",
         y="mean_error",
         order=method_order,
-        palette="Set1",  # Assign unique colors for methods
+        palette=colors,  # Assign unique colors for methods
         showfliers=True  # Show outliers to include full data distribution
     )
 
@@ -655,37 +631,50 @@ def plot_EM_error_boxplot():
 
 def plot_EM_time():
 
-    add_error_bars = True
+    add_error_bars = False
 
-    with_replace = False
-    with_replace_str = '_with_replace' if with_replace else ''
-    method_order = ['full', f'simulate_100{with_replace_str}', f'simulate_1000{with_replace_str}', 'cdf', 'pdf', 'mult']
-    method_names = ['EXACT', 'H&R 100', 'H&R 1000', 'MVN CDF', 'MVN PDF', 'MULT']
+    # with_replace = False
+    # with_replace_str = '_with_replace' if with_replace else ''
+    # method_order = ['full', f'simulate_100{with_replace_str}', f'simulate_1000{with_replace_str}', 'cdf', 'pdf', 'mult']
+    # method_names = ['EXACT', 'H&R 100', 'H&R 1000', 'MVN CDF', 'MVN PDF', 'MULT']
+
+
+    # New method names
+    method_order = ['exact', 'mcmc_100', 'mcmc_1000', 'mvn_cdf', 'mvn_pdf', 'mult']
+    method_names = ['EXACT', 'MCMC 100', 'MCMC 1000', 'MVN CDF', 'MVN PDF', 'MULT']
 
     df = read_results()
 
-    # Set unfinished cases' time to NaN
-    df.loc[df['end'] == 0, 'time'] = np.nan
 
-    # Compute the mean time grouped by J, M, G, I, and method
-    # df_time = df.groupby(['J', 'M', 'G', 'I', 'method'])['time'].mean().reset_index()
-    # compute mean and std
-    df_time = df.groupby(['J', 'M', 'G', 'I', 'method'])['time'].agg(['mean', 'std', 'min', 'max']).reset_index()
+    # Set unfinished cases' time to NaN
+    df.loc[df['status'] != 0, 'time'] = np.nan
+
+
+    df_time = df.groupby(['I', 'B', 'G', 'C', 'method'])['time'].agg(['mean', 'std', 'min', 'max']).reset_index()
     # rename columns
     df_time = df_time.rename(columns={'mean': 'time', 'std': 'std_time'})
 
     # Round values to 3 decimals
-    df_time['time'] = df_time['time'].round(3)
+    df_time['time'] = df_time['time']
+
+    # print with no limit in numpy
+    # for i, _ in df_time.iterrows():
+    #     print(df_time.iloc[i][['method','time']])
+    # exit(0)
+
+    print('mcmc100')
+    print(df_time[df_time['method'] == 'mcmc_100'])
+
+    print('\n mcmc1000')
+    print(df_time[df_time['method'] == 'mcmc_1000'])
+
 
     # Remove NaN values
     df_time = df_time.dropna(subset=['time'])
 
-    # Filter for a specific J value
-    J = 100
-    df_filtered = df_time[df_time['J'] == J]
-
-    # Rename column for better readability
-    df_filtered = df_filtered.rename(columns={'I': 'C'})
+    # Filter for a specific I value
+    I = 100
+    df_filtered = df_time[df_time['I'] == I]
 
     df_filtered['C'] = pd.Categorical(df_filtered['C'], categories=[2, 3, 4, 5, 10], ordered=True)
 
@@ -697,10 +686,10 @@ def plot_EM_time():
     fig, axes = plt.subplots(1, len(g_values), figsize=(8, 4), sharey=True)
 
     # linestyles
-    # markers = ['*' ,'o', 'v']
+    markers = ['*' ,'o', 'v', '^', 's', 'D']
     # lines = ['-', 'dotted']
     # markers = ['X','D','o']
-    markers = ['_']
+    # markers = ['*']
     colors = ['tab:blue', 'tab:orange', 'tab:green', 'tab:red', 'tab:purple', 'tab:brown']
     # color error slightly darker
 
@@ -724,6 +713,7 @@ def plot_EM_time():
             # )
             # facecolor = 'none' if idx%2 == 0 else colors[idx]
             facecolor = colors[idx]
+            facecolor = 'none'
             ax.scatter(
                 df_method['C_order'], 
                 df_method['time'], 
@@ -795,12 +785,12 @@ def plot_EM_time():
 if __name__ == '__main__':
     table_type = sys.argv[1]
     if table_type == 'time':
-        latex_table_time()
+        # latex_table_time()
         plot_EM_time()
     elif table_type == 'simulation_time':
         latex_table_simulation_time()
     elif table_type == 'error':
-        latex_table_error()
+        # latex_table_error()
         # plot_EM_error()
         plot_EM_error_boxplot()
     
